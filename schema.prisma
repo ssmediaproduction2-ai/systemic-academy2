@@ -1,0 +1,78 @@
+// Prisma schema for the community app.
+// Uses SQLite locally for easy setup. For production, switch the
+// datasource to "postgresql" and point DATABASE_URL at Supabase/Railway/etc
+// (see README "Going to production").
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  MEMBER
+}
+
+enum SubscriptionStatus {
+  NONE
+  ACTIVE
+  PAST_DUE
+  CANCELED
+}
+
+model User {
+  id                 String             @id @default(cuid())
+  name               String
+  email              String             @unique
+  passwordHash       String
+  role               Role               @default(MEMBER)
+  createdAt          DateTime           @default(now())
+
+  // Subscription / billing state, updated by the Paymob webhook.
+  subscriptionStatus SubscriptionStatus @default(NONE)
+  currentPeriodEnd   DateTime?
+  paymobOrderId      String?
+
+  posts              Post[]
+  comments           Comment[]
+  payments           Payment[]
+}
+
+model Post {
+  id        String    @id @default(cuid())
+  content   String
+  createdAt DateTime  @default(now())
+  authorId  String
+  author    User      @relation(fields: [authorId], references: [id])
+  comments  Comment[]
+}
+
+model Comment {
+  id        String   @id @default(cuid())
+  content   String
+  createdAt DateTime @default(now())
+  postId    String
+  post      Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+  authorId  String
+  author    User     @relation(fields: [authorId], references: [id])
+}
+
+// One row per payment/renewal attempt reported by Paymob's webhook.
+// Keeping this log makes it easy to debug "why was I charged" /
+// "why did I lose access" questions later.
+model Payment {
+  id              String   @id @default(cuid())
+  createdAt       DateTime @default(now())
+  userId          String
+  user            User     @relation(fields: [userId], references: [id])
+  paymobOrderId   String
+  paymobTxnId     String   @unique
+  amountCents     Int
+  currency        String
+  success         Boolean
+  rawPayload      String
+}
